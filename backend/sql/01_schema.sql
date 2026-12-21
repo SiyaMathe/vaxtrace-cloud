@@ -118,6 +118,13 @@ CREATE UNIQUE NONCLUSTERED INDEX IX_Person_IDNumber
     ON dbo.Person (IDNumber);
 GO
 
+-- One active centre per name: backs the get-or-create in usp_UpsertVaccinationRecord
+-- (filtered to match its lookup, which only considers IsActive = 1)
+CREATE UNIQUE NONCLUSTERED INDEX UX_VaccinationCenter_Name_Active
+    ON dbo.VaccinationCenter (CenterName)
+    WHERE IsActive = 1;
+GO
+
 -- Vaccination records by person (order history)
 CREATE NONCLUSTERED INDEX IX_VacRecord_PersonID_Date
     ON dbo.VaccinationRecord (PersonID, VaccinationDate DESC)
