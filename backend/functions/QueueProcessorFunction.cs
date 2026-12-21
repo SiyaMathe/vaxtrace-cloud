@@ -2,6 +2,7 @@ using System.Data;
 using System.Text;
 using System.Text.Json;
 using Azure.Storage.Blobs;
+using Azure.Storage.Queues;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
@@ -59,7 +60,13 @@ public class QueueProcessorFunction
             _log.LogWarning("Failed to parse message: {Error}", parsed?.ParseError ?? "null parse result");
             await UpdateLogAsync(connection, logId, "FAILED", null,
                 parsed?.ParseError ?? "Parse returned null");
-            return;   // Don't throw — let Azure move to dead-letter after max retries
+
+            // Retrying cannot fix a message that does not parse, so skip the
+            // maxDequeueCount retries and park it in the poison queue now.
+            // If this send throws, the host retries and poisons it the usual way.
+            await SendToPoisonQueueAsync(storageConn, rawMessage);
+            _log.LogWarning("Unparseable message moved to {Queue}", PoisonQueueName);
+            return;
         }
 
         // ── Step 3: Archive raw message to Blob Storage ───────────────────────
@@ -95,6 +102,19 @@ public class QueueProcessorFunction
             await UpdateLogAsync(connection, logId, "FAILED", null, ex.Message);
             throw;  // Re-throw so Azure retries the queue message
         }
+    }
+
+    // The Functions host's own poison queue for "vaccination-queue" is
+    // "<queue>-poison"; unparseable messages go to the same place.
+    internal const string PoisonQueueName = "vaccination-queue-poison";
+
+    // ── Helper: move a message straight to the poison queue ──────────────────
+    private static async Task SendToPoisonQueueAsync(string storageConn, string rawMessage)
+    {
+        var poison = new QueueClient(storageConn, PoisonQueueName,
+            new QueueClientOptions { MessageEncoding = QueueMessageEncoding.Base64 });
+        await poison.CreateIfNotExistsAsync();
+        await poison.SendMessageAsync(rawMessage);
     }
 
     // ── Helper: archive raw JSON payload to Blob Storage ─────────────────────
