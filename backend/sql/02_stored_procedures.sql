@@ -34,8 +34,10 @@ BEGIN
     BEGIN TRY
 
         -- ── Get or create Person ─────────────────────────────────────────────
+        -- UPDLOCK + HOLDLOCK: a concurrent call for the same IDNumber waits here
+        -- until this transaction commits, instead of also missing and inserting.
         SELECT @PersonID = PersonID
-        FROM   dbo.Person
+        FROM   dbo.Person WITH (UPDLOCK, HOLDLOCK)
         WHERE  IDNumber = @IDNumber;
 
         IF @PersonID IS NULL
