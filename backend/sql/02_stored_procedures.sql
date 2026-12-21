@@ -54,7 +54,7 @@ BEGIN
 
         -- ── Match or create VaccinationCenter ────────────────────────────────
         SELECT @CenterID = CenterID
-        FROM   dbo.VaccinationCenter
+        FROM   dbo.VaccinationCenter WITH (UPDLOCK, HOLDLOCK)
         WHERE  CenterName = @CenterNameRaw AND IsActive = 1;
 
         IF @CenterID IS NULL AND @CenterNameRaw IS NOT NULL
