@@ -348,9 +348,29 @@ When a message hits the queue, `QueueProcessorFunction` runs this pipeline:
        ↓
 6. Update QueueMessageLog — status: SUCCESS or DUPLICATE
        ↓
-   On any failure → status: FAILED → Azure retries up to 5 times
-                  → after 5 retries → dead-letter queue
+   On any failure → status: FAILED → message ends up in "vaccination-queue-poison"
 ```
+
+### Poison-message handling
+
+Every message that cannot be processed lands in **`vaccination-queue-poison`**, by one of two paths:
+
+| Failure | What happens | Why |
+|---------|--------------|-----|
+| Message does not parse (unknown format, bad date, too few parts) | Logged as `FAILED`, then sent **straight** to the poison queue. No retries. | Retrying cannot fix a malformed message. |
+| Anything after parsing fails (e.g. SQL error, constraint violation) | Logged as `FAILED`, exception re-thrown. The host retries up to `maxDequeueCount` (5, set in `host.json`), then moves the message to the poison queue itself. | The failure may be transient (database restart, network blip). |
+
+The poison queue name follows the Functions host's own `<queue>-poison` convention, so both paths end up in the same queue (covered by `PoisonRoutingTests`).
+
+To inspect what landed there:
+
+```bash
+az storage message peek -q vaccination-queue-poison --num-messages 10 \
+  --connection-string "UseDevelopmentStorage=true"
+# message content is base64: decode it with  echo <content> | base64 -d
+```
+
+![A message failing SQL 5 times and moving to vaccination-queue-poison](docs/screenshots/02-poison-message-handling.png)
 
 ---
 
@@ -428,7 +448,7 @@ The CD pipeline runs automatically:
 ### Azure Storage Explorer (free desktop app)
 1. Download from https://azure.microsoft.com/features/storage-explorer
 2. Connect → Local emulator → **Use development storage**
-3. Browse queues: `vaccination-queue`, `vaccination-deadletter`
+3. Browse queues: `vaccination-queue`, `vaccination-queue-poison`
 4. Browse blob containers: `vaccination-raw-archive`, `vaccination-processed`
 
 ### SQL Server in VS Code
