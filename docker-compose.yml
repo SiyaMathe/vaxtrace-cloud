@@ -64,8 +64,23 @@ services:
           $$SQLCMD -Q "SELECT 1" > /dev/null 2>&1 && break
           sleep 2
         done
-        EXISTS=$$($$SQLCMD -h -1 -W -Q "SET NOCOUNT ON; SELECT CASE WHEN DB_ID('VaxTraceDB') IS NULL THEN 0 ELSE 1 END")
-        if [ "$$EXISTS" = "1" ]; then
+        # After a restart SQL Server accepts logins (and may even list VaxTraceDB
+        # as ONLINE) before the database can be opened. So wait until it can
+        # actually be opened, or is confirmed ABSENT. Anything else after 90s is
+        # an error: never fall through to 01_schema.sql, which would drop a
+        # database that exists but is not ready yet.
+        STATE=""
+        for i in $$(seq 1 45); do
+          if $$SQLCMD -d VaxTraceDB -Q "SELECT 1" > /dev/null 2>&1; then STATE=READY; break; fi
+          STATE=$$($$SQLCMD -h -1 -W -Q "SET NOCOUNT ON; SELECT ISNULL((SELECT state_desc FROM sys.databases WHERE name = 'VaxTraceDB'), 'ABSENT')" 2> /dev/null || true)
+          if [ "$$STATE" = "ABSENT" ]; then break; fi
+          sleep 2
+        done
+        if [ "$$STATE" != "READY" ] && [ "$$STATE" != "ABSENT" ]; then
+          echo "=== VaxTraceDB not ready (state: '$$STATE'), giving up without changes ==="
+          exit 1
+        fi
+        if [ "$$STATE" = "READY" ]; then
           echo '=== VaxTraceDB exists: keeping data, refreshing stored procedures ==='
           $$SQLCMD -d VaxTraceDB -i /sql/02_stored_procedures.sql
         else

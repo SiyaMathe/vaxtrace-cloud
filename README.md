@@ -135,8 +135,8 @@ This single command starts four containers:
 | Container | Purpose | Port |
 |-----------|---------|------|
 | `vaxtrace-azurite` | Azure Storage emulator (Blob + Queue + Table) | 10000, 10001, 10002 |
-| `vaxtrace-sql` | SQL Server 2022 Developer Edition (free) | 1433 |
-| `vaxtrace-db-init` | Applies all three SQL files automatically, then exits | — |
+| `vaxtrace-sql` | SQL Server 2022 Developer Edition (free) | 1434 (container port 1433) |
+| `vaxtrace-db-init` | First run: creates `VaxTraceDB` (schema, procedures, seed data). Later runs: keeps your data and only refreshes stored procedures. Then exits | — |
 | `vaxtrace-queue-init` | Pre-creates queues and blob containers in Azurite, then exits | — |
 
 Wait ~30 seconds for SQL Server to be ready, then verify:
@@ -513,9 +513,31 @@ docker logs vaxtrace-queue-init   # check if queue creation ran
 docker-compose up queue-init
 ```
 
-**Port 1433 already in use**
+**Port already in use (10000–10002, 7071 or 1434)**
+
+Another project's Azurite or `func start` (or a local SQL Server) is holding the port. Azurite shows `Bind for 0.0.0.0:10000 failed: port is already allocated`; `func start` says `Port 7071 is unavailable`.
 ```bash
-# Stop any local SQL Server instance, or change the port in docker-compose.yml
-# Change: "1433:1433" to "1434:1433"
-# And update local.settings.json: Server=localhost,1434;...
+netstat -ano | findstr ":10000 :7071 :1434"   # Windows: find the owning PID
+docker ps                                      # another project's emulator?
+# Stop that project's containers / func host, or run VaxTrace's host elsewhere:
+cd backend/functions && func start --port 7072
+```
+If Azurite failed to start because of a port clash, it can be left without a network. Once the port is free, recreate it (data is kept in the `azurite-data` volume):
+```bash
+docker compose up -d --force-recreate azurite
+```
+
+**`vaxtrace-db-init` exited with code 1**
+```bash
+docker logs vaxtrace-db-init
+```
+It waits up to 90 seconds for `VaxTraceDB` to be ready after SQL Server starts, and exits without touching anything if it is not. Re-run it with `docker compose up db-init`.
+
+**Start again with a fresh database**
+
+`db-init` never drops an existing database. To reset local data, delete the SQL volume (this erases everything in it):
+```bash
+docker compose down
+docker volume rm vaxtrace-cloud_sqlserver-data   # prefix = the repo folder name
+docker compose up -d                             # recreated with seed data
 ```
