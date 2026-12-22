@@ -90,7 +90,7 @@ services:
         echo '=== Waiting for Azurite core process ===' &&
         sleep 5 &&
         az storage queue create --name vaccination-queue &&
-        az storage queue create --name vaccination-deadletter &&
+        az storage queue create --name vaccination-queue-poison &&
         az storage container create --name vaccination-raw-archive &&
         az storage container create --name vaccination-processed &&
         echo '=== Queues and containers created ==='
