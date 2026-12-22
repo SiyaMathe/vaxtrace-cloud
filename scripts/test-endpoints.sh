@@ -63,4 +63,26 @@ info "POST /api/vaccination/bulk"
 BULK='["8001015009087:Life Hilton Private Hospital:2024-04-01:PFZ-2024-100"]'
 validate "vaccination/bulk" "POST" "202" "queued" "Bulk ingest" "$BULK"
 
+info "Queue: unparseable message -> vaccination-queue-poison"
+# /api/vaccination rejects malformed input before it reaches the queue, so put
+# one directly on the queue (base64, as host.json expects) and wait for
+# QueueProcessorFunction to move it to the poison queue without retrying.
+if command -v az > /dev/null 2>&1; then
+    export AZURE_STORAGE_CONNECTION_STRING="${AZURE_STORAGE_CONNECTION_STRING:-UseDevelopmentStorage=true}"
+    MARKER="poison-check-$(date +%s)"
+    az storage message put -q vaccination-queue --content "$(printf '%s' "$MARKER" | base64)" -o none 2> /dev/null
+    FOUND=""
+    for _ in $(seq 1 15); do
+        sleep 2
+        for c in $(az storage message peek -q vaccination-queue-poison --num-messages 32 \
+                     --query "[].content" -o tsv 2> /dev/null); do
+            [ "$(echo "$c" | base64 -d 2> /dev/null)" = "$MARKER" ] && FOUND=1 && break 2
+        done
+    done
+    [ -n "$FOUND" ] && pass "Poison routing ($MARKER in vaccination-queue-poison)" \
+                    || fail "Poison routing - $MARKER not in vaccination-queue-poison after 30s"
+else
+    info "  skipped: Azure CLI (az) not installed"
+fi
+
 echo -e "\nAll tests complete."
