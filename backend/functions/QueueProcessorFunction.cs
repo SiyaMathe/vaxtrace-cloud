@@ -20,8 +20,12 @@ namespace VaxTrace.Functions;
 ///   4. Upsert VaccinationRecord to SQL via stored procedure
 ///   5. Update QueueMessageLog with result
 ///
-/// On failure: Azure retries up to maxDequeueCount (5) times,
-/// then moves to the dead-letter queue automatically.
+/// Failures end up in "vaccination-queue-poison", by one of two paths:
+///   - Unparseable message: retrying cannot help, so it is sent to the
+///     poison queue straight away and the function completes.
+///   - Any later failure (e.g. SQL): the exception is re-thrown, the host
+///     retries up to maxDequeueCount (5, host.json) and then moves the
+///     message to the poison queue itself.
 /// </summary>
 public class QueueProcessorFunction
 {
