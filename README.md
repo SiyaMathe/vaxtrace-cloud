@@ -321,11 +321,28 @@ Person (1) ────────────< VaccinationRecord (*)
 
 | Procedure | What it does |
 |-----------|-------------|
-| `usp_UpsertVaccinationRecord` | Idempotent MERGE-based insert — replaying a duplicate message is a no-op |
+| `usp_UpsertVaccinationRecord` | Idempotent get-or-create of person, centre and record in one transaction — replaying a duplicate message is a no-op |
 | `usp_GetVaccinationStatus` | Returns two result sets: person summary + all dose records |
 | `usp_LogQueueMessage` | Audit log insert at message receipt |
 | `usp_UpdateQueueMessageLog` | Updates log with SUCCESS, DUPLICATE, or FAILED outcome |
 | `usp_GetProcessingStats` | Returns three result sets: queue stats, recent failures, coverage counts |
+
+### Concurrency: get-or-create without duplicates
+
+The queue trigger processes up to 16 messages at once (`batchSize` in `host.json`), so two messages for the same new person or new centre can arrive at the same moment. `usp_UpsertVaccinationRecord` looks each one up and inserts it if missing. Without locking, both calls can miss and both insert.
+
+Two layers prevent this:
+
+| Layer | Where | Effect |
+|-------|-------|--------|
+| `WITH (UPDLOCK, HOLDLOCK)` on the `Person` and `VaccinationCenter` lookups | `02_stored_procedures.sql` | The second call waits until the first commits, then finds the row instead of inserting it. |
+| Unique constraints: `UQ_Person_ID` on `Person.IDNumber`, `UX_VaccinationCenter_Name_Active` on active centre names | `01_schema.sql` | Duplicates are impossible even if some other code path inserts rows. |
+
+Databases created before the centre index existed can add it with `04_migration_unique_center_name.sql` (safe to re-run; it refuses to run while duplicate active names exist).
+
+Checked locally by sending 4 messages for the same new ID and new centre in parallel: all succeeded, leaving exactly 1 `Person` row and 1 `VaccinationCenter` row.
+
+![The lock hints and the parallel-message check](docs/screenshots/03-upsert-lock-fix.png)
 
 ---
 
