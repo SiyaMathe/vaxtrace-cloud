@@ -45,7 +45,9 @@ jobs:
   integration-tests:
     name: Integration Tests (Azurite + SQL Server)
     needs: build-and-test
-    runs-on: ubuntu-latest
+    # Pinned: Microsoft's mssql-tools18 apt repository is not yet signed for
+    # the Ubuntu release behind ubuntu-latest. Move back once it is.
+    runs-on: ubuntu-24.04
     continue-on-error: true
     services:
       sqlserver:
@@ -74,9 +76,12 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Install sqlcmd
+        # apt-key no longer exists on current Ubuntu runners: install Microsoft's
+        # key as a keyring, and use the package list for the runner's own release.
         run: |
-          curl https://packages.microsoft.com/keys/microsoft.asc | sudo apt-key add -
-          curl https://packages.microsoft.com/config/ubuntu/22.04/prod.list \
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
+            | sudo gpg --dearmor --yes -o /usr/share/keyrings/microsoft-prod.gpg
+          curl -fsSL "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/prod.list" \
             | sudo tee /etc/apt/sources.list.d/msprod.list
           sudo apt-get update -q
           sudo ACCEPT_EULA=Y apt-get install -y mssql-tools18 unixodbc-dev
