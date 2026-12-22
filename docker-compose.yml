@@ -1,5 +1,3 @@
-version: '3.9'
-
 # =============================================================================
 # VaxTrace Cloud — Local Development Stack
 # Emulates the full Azure environment without any cloud credits:
