@@ -59,7 +59,7 @@ public class QueueProcessorFunction
         // ── Step 2: Log the incoming message to SQL ───────────────────────────
         logId = await LogMessageAsync(connection, rawMessage, parsed);
 
-        if (parsed is null || !parsed.IsValid)
+        if (IsUnprocessable(parsed))
         {
             _log.LogWarning("Failed to parse message: {Error}", parsed?.ParseError ?? "null parse result");
             await UpdateLogAsync(connection, logId, "FAILED", null,
@@ -111,6 +111,11 @@ public class QueueProcessorFunction
     // The Functions host's own poison queue for "vaccination-queue" is
     // "<queue>-poison"; unparseable messages go to the same place.
     internal const string PoisonQueueName = "vaccination-queue-poison";
+
+    // A message that did not parse into a valid record can never succeed,
+    // however many times it is retried.
+    internal static bool IsUnprocessable(ParsedVaccinationMessage? parsed)
+        => parsed is null || !parsed.IsValid;
 
     // ── Helper: move a message straight to the poison queue ──────────────────
     private static async Task SendToPoisonQueueAsync(string storageConn, string rawMessage)

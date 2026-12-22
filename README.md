@@ -152,7 +152,7 @@ dotnet restore backend/functions/VaxTrace.Functions.csproj
 dotnet test tests/VaxTrace.Tests.csproj --verbosity normal
 ```
 
-All 17 unit tests should pass without any services running (they test the parser only).
+All 28 unit tests should pass without any services running (they test the parser and poison-queue routing only).
 
 ### Step 4 — Start the Azure Functions
 
@@ -369,6 +369,7 @@ dotnet test tests/VaxTrace.Tests.csproj --filter Category=Integration
 | Test class | Count | What's tested |
 |-----------|-------|--------------|
 | `MessageParserTests` | 17 | Format A parsing, Format B parsing, passport numbers, center names with colons, invalid dates, null/empty input, round-trip build→parse, all 5 seed messages as a Theory |
+| `PoisonRoutingTests` | 11 | Which messages skip retries and go straight to `vaccination-queue-poison`, which are processed, and that the poison queue name matches the host's own |
 
 ---
 
